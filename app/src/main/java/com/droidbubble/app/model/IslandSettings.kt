@@ -87,6 +87,7 @@ data class IslandSettings(
     val wavyProgressBar: Boolean = true,
     val showMediaLyrics: Boolean = true,
     val hideOnLockScreen: Boolean = false,
+    val hideOnNotificationShade: Boolean = false,
     val expandDamping: Float = 0.74f,
     val expandStiffness: Float = 380f,
     val appearDamping: Float = 0.6f,

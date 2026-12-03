@@ -89,6 +89,14 @@ class IslandOverlayService : Service() {
             serviceInstance?.handleAccessibilityServiceChanged(accessibilityService)
         }
 
+        fun onNotificationShadeChanged() {
+            serviceInstance?.let { service ->
+                if (service.currentSettings.hideOnNotificationShade) {
+                    service.updateWindowState(IslandStateManager.isExpanded.value)
+                }
+            }
+        }
+
         fun start(context: Context) {
             val intent = Intent(context, IslandOverlayService::class.java).apply {
                 action = ACTION_START
@@ -848,7 +856,8 @@ class IslandOverlayService : Service() {
 
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val isDeviceLocked = IslandStateManager.isDeviceLocked.value
-        val allowedInOrientation = currentSettings.isEnabled && (currentSettings.showInLandscape || !isLandscape) && (!currentSettings.hideOnLockScreen || !isDeviceLocked)
+        val hideForShade = NotificationShadePolicy.shouldHide(currentSettings.hideOnNotificationShade, IslandAccessibilityService.isNotificationShadeOpen)
+        val allowedInOrientation = currentSettings.isEnabled && (currentSettings.showInLandscape || !isLandscape) && (!currentSettings.hideOnLockScreen || !isDeviceLocked) && !hideForShade
         val isOccupied = IslandStateManager.isOccupied && allowedInOrientation
         val hasPersistentWidgets = (currentSettings.showFps || currentSettings.showRam || currentSettings.showWeather || currentSettings.showNetworkSpeed || (currentSettings.showAlarm && IslandStateManager.isAlarmActive) || (currentSettings.persistentCharging && IslandStateManager.isPersistentChargingActive)) && allowedInOrientation
         val shouldShowCompact = (isOccupied || currentSettings.alwaysShowPill || hasPersistentWidgets) && allowedInOrientation
@@ -939,6 +948,7 @@ class IslandOverlayService : Service() {
             }
         }
 
+        if (hideForShade) view.visibility = View.INVISIBLE
         composeView = view
         touchManager = IslandTouchManager(view).apply {
             attach()
@@ -1093,7 +1103,14 @@ class IslandOverlayService : Service() {
             IslandStateManager.setDeviceLocked(km.isKeyguardLocked)
         }
         val isDeviceLocked = IslandStateManager.isDeviceLocked.value
-        val allowedInOrientation = currentSettings.isEnabled && (currentSettings.showInLandscape || !isLandscape || expanded) && (!currentSettings.hideOnLockScreen || !isDeviceLocked)
+        val hideForShade = NotificationShadePolicy.shouldHide(currentSettings.hideOnNotificationShade, IslandAccessibilityService.isNotificationShadeOpen)
+        // Hide the actual view as well as its touch bounds, keeping media state intact.
+        view.visibility = if (hideForShade) View.INVISIBLE else View.VISIBLE
+        if (hideForShade) {
+            wasExpanded = false
+            if (expanded) IslandStateManager.collapse()
+        }
+        val allowedInOrientation = currentSettings.isEnabled && (currentSettings.showInLandscape || !isLandscape || expanded) && (!currentSettings.hideOnLockScreen || !isDeviceLocked) && !hideForShade
 
         if (!allowedInOrientation) {
             collapseJob?.cancel()
@@ -1106,7 +1123,8 @@ class IslandOverlayService : Service() {
                 x = 0,
                 y = 0,
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL,
-                flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    (if (hideForShade) WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE else 0)
             )
             return
         }
