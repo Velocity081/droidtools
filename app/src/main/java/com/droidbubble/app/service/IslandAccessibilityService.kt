@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.Context
 import android.media.AudioManager
+import android.os.Build
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.droidbubble.app.island.IslandStateManager
@@ -16,6 +17,9 @@ class IslandAccessibilityService : AccessibilityService() {
     companion object {
         private val _isConnected = MutableStateFlow(false)
         val isConnected = _isConnected.asStateFlow()
+
+        var isNotificationShadeOpen: Boolean = false
+            private set
 
         var instance: IslandAccessibilityService? = null
             private set
@@ -41,7 +45,25 @@ class IslandAccessibilityService : AccessibilityService() {
         if (km != null) {
             IslandStateManager.setDeviceLocked(km.isKeyguardLocked)
         }
+        refreshNotificationShadeState()
         IslandOverlayService.onAccessibilityServiceChanged(this)
+    }
+
+    // Android exposes the dismiss-shade action only while the shade is expanded
+    // on AOSP. Observe availability, never execute the action or inspect window content.
+    private fun refreshNotificationShadeState() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val actionIds = runCatching { systemActions.map { it.id } }.getOrNull() ?: return
+        val open = NotificationShadePolicy.isOpen(actionIds)
+        if (isNotificationShadeOpen != open) {
+            isNotificationShadeOpen = open
+            IslandOverlayService.onNotificationShadeChanged()
+        }
+    }
+
+    override fun onSystemActionsChanged() {
+        super.onSystemActionsChanged()
+        refreshNotificationShadeState()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -83,6 +105,8 @@ class IslandAccessibilityService : AccessibilityService() {
         super.onDestroy()
         instance = null
         _isConnected.value = false
+        isNotificationShadeOpen = false
+        IslandOverlayService.onNotificationShadeChanged()
         IslandOverlayService.onAccessibilityServiceChanged(null)
     }
 }

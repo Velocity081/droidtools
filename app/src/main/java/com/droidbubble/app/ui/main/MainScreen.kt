@@ -3646,6 +3646,25 @@ fun GeneralPage(
                         )
                     }
 
+                    SettingsCardItem(position = GroupPosition.MIDDLE, isActive = settings.hideOnNotificationShade) {
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            headlineContent = { Text("Hide on Notification Shade", fontWeight = FontWeight.SemiBold) },
+                            supportingContent = { Text("Experimental • Requires Android 12+ and the Island accessibility service.") },
+                            leadingContent = {
+                                Icon(Icons.Default.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            },
+                            trailingContent = {
+                                CleanSwitch(
+                                    checked = settings.hideOnNotificationShade,
+                                    onCheckedChange = { hide ->
+                                        onUpdateSettings { it.copy(hideOnNotificationShade = hide) }
+                                    }
+                                )
+                            }
+                        )
+                    }
+
                     SettingsCardItem(position = GroupPosition.MIDDLE, isActive = settings.showInLandscape) {
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
