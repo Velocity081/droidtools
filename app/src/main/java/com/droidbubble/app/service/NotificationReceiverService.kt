@@ -620,6 +620,7 @@ class NotificationReceiverService : NotificationListenerService() {
     private fun isTimerNotification(sbn: StatusBarNotification, notification: Notification): Boolean {
         val pkg = sbn.packageName.lowercase(java.util.Locale.ROOT)
         val extras = notification.extras ?: return false
+        if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
         val isCountdown = extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
         val isClockPkg = pkg.contains("deskclock") || pkg.contains("clock") || pkg.contains("timer")
         if (!isClockPkg && !isCountdown) return false
@@ -687,6 +688,9 @@ class NotificationReceiverService : NotificationListenerService() {
         nowElapsed: Long
     ): TimerRemoteViewsData {
         val remoteViewsList = mutableListOf<RemoteViews>()
+        @Suppress("DEPRECATION")
+        (notification.extras?.get("android.ongoingActivityNoti.chronometerRemoteView") as? RemoteViews)
+            ?.let { remoteViewsList.add(it) }
         @Suppress("DEPRECATION")
         notification.contentView?.let { remoteViewsList.add(it) }
         @Suppress("DEPRECATION")
