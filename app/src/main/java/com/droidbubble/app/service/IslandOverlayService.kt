@@ -405,12 +405,14 @@ class IslandOverlayService : Service() {
                 return
             }
             if (action == Intent.ACTION_SCREEN_OFF) {
+                persistentTelemetryManager?.setScreenOn(false)
                 val km = context?.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                 IslandStateManager.setDeviceLocked(km?.isKeyguardLocked ?: true)
                 fireDeviceEventAutomations(com.droidbubble.app.tasks.DeviceEventType.SCREEN_OFF)
                 return
             }
             if (action == Intent.ACTION_SCREEN_ON) {
+                persistentTelemetryManager?.setScreenOn(true)
                 val km = context?.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                 val locked = km?.isKeyguardLocked == true
                 IslandStateManager.setDeviceLocked(locked)
