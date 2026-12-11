@@ -16,7 +16,15 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.Manifest
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
+import android.net.VpnService
+import android.os.Handler
+import android.os.Looper
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -239,10 +247,13 @@ class NotificationReceiverService : NotificationListenerService() {
                 }
             }
         }
+        registerVpnCallback()
+        rescanVpnNotifications()
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        unregisterVpnCallback()
         try {
             mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
             for ((ctrl, cb) in controllerCallbacks) {
@@ -268,6 +279,7 @@ class NotificationReceiverService : NotificationListenerService() {
         recordingTimerJob?.cancel()
         callTimerJob?.cancel()
         timerTickJob?.cancel()
+        unregisterVpnCallback()
         serviceScope.cancel()
     }
 
@@ -1337,7 +1349,8 @@ class NotificationReceiverService : NotificationListenerService() {
         }
 
         // 2. Skip media notifications (Media controls are handled exclusively via MediaSessionManager with slider & controls)
-        if (isMediaNotification(sbn, notification)) {
+        // A VPN app's "Pause" button is not media playback, so its notification skips this check.
+        if (!isVpnAppNotification(packageName) && isMediaNotification(sbn, notification)) {
             val token: android.media.session.MediaSession.Token? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 extras.getParcelable(Notification.EXTRA_MEDIA_SESSION, android.media.session.MediaSession.Token::class.java)
             } else {
@@ -1363,7 +1376,8 @@ class NotificationReceiverService : NotificationListenerService() {
         val isNavCategory = notification.category == Notification.CATEGORY_NAVIGATION
         val isNavApp = packageName == "com.google.android.apps.maps" || packageName == "com.waze" || packageName.contains("maps")
         val isNavigation = (isNavCategory || isNavApp) && isOngoing
-        val hasProgress = maxProgress > 0 || isIndeterminate || (progress >= 0 && maxProgress > 0) || isNavigation
+        val isVpn = isOngoing && isVpnAppNotification(packageName)
+        val hasProgress = maxProgress > 0 || isIndeterminate || (progress >= 0 && maxProgress > 0) || isNavigation || isVpn
 
         // Separate check: live progress notifications vs normal notification alerts
         if (hasProgress) {
@@ -1459,7 +1473,8 @@ class NotificationReceiverService : NotificationListenerService() {
             progress = progress,
             maxProgress = maxProgress,
             isIndeterminate = isIndeterminate || (isNavigation && maxProgress <= 0),
-            isOngoing = isOngoing
+            isOngoing = isOngoing,
+            isVpn = isVpn
         )
 
         if (hasProgress) {
@@ -1467,6 +1482,63 @@ class NotificationReceiverService : NotificationListenerService() {
         } else {
             IslandStateManager.updateNotification(notifInfo)
         }
+    }
+
+    // --- VPN live activity -------------------------------------------------------------------
+    // A VPN app's ongoing notification becomes a live card (with its own stop/pause buttons) while a
+    // VPN network is up. The app is recognised by declaring a VpnService, not by a name list.
+
+    private val vpnServicePackages = HashMap<String, Boolean>()
+    private var vpnCallback: ConnectivityManager.NetworkCallback? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun hasVpnService(pkg: String): Boolean = vpnServicePackages.getOrPut(pkg) {
+        runCatching {
+            packageManager.queryIntentServices(Intent(VpnService.SERVICE_INTERFACE).setPackage(pkg), 0)
+                .any { it.serviceInfo?.permission == Manifest.permission.BIND_VPN_SERVICE }
+        }.getOrDefault(false)
+    }
+
+    private fun isVpnConnected(): Boolean {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+        @Suppress("DEPRECATION")
+        return runCatching {
+            cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+        }.getOrDefault(false)
+    }
+
+    private fun isVpnAppNotification(pkg: String): Boolean = hasVpnService(pkg) && isVpnConnected()
+
+    private fun rescanVpnNotifications() {
+        runCatching {
+            activeNotifications?.filter { hasVpnService(it.packageName) }?.forEach { onNotificationPosted(it) }
+        }
+    }
+
+    private fun clearVpnCardIfDisconnected() {
+        if (isVpnConnected()) return
+        IslandStateManager.activeProgress.value?.takeIf { it.isVpn }?.let { IslandStateManager.removeNotification(it.key) }
+    }
+
+    private fun registerVpnCallback() {
+        if (vpnCallback != null) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            // The VPN app often updates its notification just after the tunnel comes up; wait for it.
+            override fun onAvailable(network: Network) { mainHandler.postDelayed(::rescanVpnNotifications, 800L) }
+            override fun onLost(network: Network) { mainHandler.postDelayed(::clearVpnCardIfDisconnected, 300L) }
+        }
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        runCatching { cm.registerNetworkCallback(request, callback) }.onSuccess { vpnCallback = callback }
+    }
+
+    private fun unregisterVpnCallback() {
+        val callback = vpnCallback ?: return
+        vpnCallback = null
+        runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {

@@ -22,6 +22,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.VpnKey
+import com.droidbubble.app.model.NotificationAction
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -4092,7 +4095,7 @@ fun AuxiliaryBubbleContent(
         }
         IslandPriority.PROGRESS -> {
             val pct = notification?.progressFraction ?: 0f
-            val isIndet = notification?.isIndeterminate == true
+            val isIndet = notification?.isIndeterminate == true || notification?.isVpn == true
             val iconBmp = notification?.iconBitmap
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -4555,7 +4558,14 @@ fun CompactContent(
             IslandPriority.PROGRESS -> {
                 val pct = notification?.progressFraction ?: 0f
                 val isIndet = notification?.isIndeterminate == true
-                if (isIndet) {
+                if (notification?.isVpn == true) {
+                    Icon(
+                        imageVector = Icons.Rounded.VpnKey,
+                        contentDescription = "VPN",
+                        tint = if (isM3) m3Primary else Color(0xFFE5E5EA),
+                        modifier = Modifier.size(14.dp)
+                    )
+                } else if (isIndet) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
@@ -6292,7 +6302,8 @@ fun ExpandedProgressView(
 ) {
     val context = LocalContext.current
     val progressFraction = notification?.progressFraction ?: 0f
-    val isIndet = notification?.isIndeterminate == true
+    val isVpn = notification?.isVpn == true
+    val isIndet = notification?.isIndeterminate == true || isVpn
     val percentageText = if (isIndet) "" else "${(progressFraction * 100).roundToInt()}%"
 
     fun openProgressApp() {
@@ -6319,31 +6330,31 @@ fun ExpandedProgressView(
         s.ifBlank { notification?.appName?.ifBlank { "In progress..." } ?: "In progress..." }
     }
 
-    val primaryAction = remember(notification) {
-        notification?.actions?.firstOrNull()
+    // A VPN card mirrors the app's own buttons (e.g. Pause and Disconnect); other cards keep one.
+    val shownActions = remember(notification) {
+        val all = notification?.actions.orEmpty()
+        if (notification?.isVpn == true) all.take(2) else all.take(1)
     }
 
-    val isDestructiveAction = remember(primaryAction) {
-        val t = primaryAction?.title ?: ""
-        t.contains("cancel", ignoreCase = true) ||
-                t.contains("stop", ignoreCase = true) ||
-                t.contains("abort", ignoreCase = true) ||
-                t.contains("delete", ignoreCase = true) ||
-                t.contains("discard", ignoreCase = true) ||
-                t.contains("dismiss", ignoreCase = true)
+    fun isDestructive(action: NotificationAction): Boolean {
+        val t = action.title
+        return listOf("cancel", "stop", "abort", "delete", "discard", "dismiss", "disconnect", "turn off")
+            .any { t.contains(it, ignoreCase = true) }
     }
 
-    val primaryActionIcon = remember(primaryAction) {
-        val t = primaryAction?.title ?: ""
-        when {
-            t.contains("pause", ignoreCase = true) -> Icons.Rounded.Pause
+    fun iconFor(action: NotificationAction): androidx.compose.ui.graphics.vector.ImageVector {
+        val t = action.title
+        return when {
+            t.contains("pause", ignoreCase = true) || t.contains("snooze", ignoreCase = true) -> Icons.Rounded.Pause
             t.contains("resume", ignoreCase = true) ||
                     t.contains("play", ignoreCase = true) ||
                     t.contains("start", ignoreCase = true) ||
                     t.contains("continue", ignoreCase = true) -> Icons.Rounded.PlayArrow
             t.contains("retry", ignoreCase = true) ||
-                    t.contains("restart", ignoreCase = true) -> Icons.Rounded.Refresh
+                    t.contains("restart", ignoreCase = true) ||
+                    t.contains("reconnect", ignoreCase = true) -> Icons.Rounded.Refresh
             t.contains("stop", ignoreCase = true) -> Icons.Rounded.Stop
+            t.contains("disconnect", ignoreCase = true) || t.contains("turn off", ignoreCase = true) -> Icons.Rounded.PowerSettingsNew
             t.contains("cancel", ignoreCase = true) ||
                     t.contains("abort", ignoreCase = true) ||
                     t.contains("close", ignoreCase = true) ||
@@ -6460,9 +6471,10 @@ fun ExpandedProgressView(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
-                if (isIndet) {
+                if (isVpn) {
+                    // A VPN card has no progress to show.
+                } else if (isIndet) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     LinearProgressIndicator(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -6474,6 +6486,7 @@ fun ExpandedProgressView(
                         gapSize = 0.dp
                     )
                 } else {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -6499,10 +6512,11 @@ fun ExpandedProgressView(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (primaryAction != null) {
+            if (shownActions.isNotEmpty()) shownActions.forEach { action ->
+                val isDestructiveAction = isDestructive(action)
                 BouncyFilledTonalButton(
                     onClick = {
-                        runCatching { primaryAction.actionIntent?.send() }
+                        runCatching { action.actionIntent?.send() }
                         if (isDestructiveAction) {
                             onCollapse()
                         }
@@ -6529,8 +6543,8 @@ fun ExpandedProgressView(
                         if (isDestructiveAction) Color(0xFFFF453A) else Color(0xFFF4F4F5)
                     }
                     Icon(
-                        imageVector = primaryActionIcon,
-                        contentDescription = primaryAction.title,
+                        imageVector = iconFor(action),
+                        contentDescription = action.title,
                         tint = actIconTint,
                         modifier = Modifier.size(actionIconSize)
                     )
