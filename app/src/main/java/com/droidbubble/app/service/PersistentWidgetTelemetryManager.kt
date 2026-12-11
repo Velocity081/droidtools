@@ -43,6 +43,8 @@ class PersistentWidgetTelemetryManager(private val context: Context) {
     private var ramJob: Job? = null
     private var customCity: String = ""
     private var isFpsRunning = false
+    private var screenOn = true
+    private var lastSettings: IslandSettings? = null
 
     private var prevRxBytes = -1L
     private var prevTxBytes = -1L
@@ -131,8 +133,22 @@ class PersistentWidgetTelemetryManager(private val context: Context) {
         }
     }
 
+    /** Pause the per-second RAM, network-speed and FPS polling while the screen is off. */
+    fun setScreenOn(on: Boolean) {
+        if (screenOn == on) return
+        screenOn = on
+        if (on) {
+            lastSettings?.let(::updateSettings)
+        } else {
+            stopFpsMonitoring()
+            ramJob?.cancel(); ramJob = null
+            networkJob?.cancel(); networkJob = null
+        }
+    }
+
     fun updateSettings(settings: IslandSettings) {
-        if (settings.showFps) {
+        lastSettings = settings
+        if (settings.showFps && screenOn) {
             if (!isFpsRunning) {
                 resolveDisplayHz()
                 startFpsMonitoring()
@@ -143,7 +159,7 @@ class PersistentWidgetTelemetryManager(private val context: Context) {
             }
         }
 
-        if (settings.showRam) {
+        if (settings.showRam && screenOn) {
             if (ramJob == null) {
                 startRamMonitoring()
             }
@@ -152,7 +168,7 @@ class PersistentWidgetTelemetryManager(private val context: Context) {
             ramJob = null
         }
 
-        if (settings.showNetworkSpeed) {
+        if (settings.showNetworkSpeed && screenOn) {
             if (networkJob == null) {
                 startNetworkSpeedMonitoring()
             }
