@@ -51,10 +51,12 @@ data class NotificationInfo(
     val progress: Int = -1,
     val maxProgress: Int = 0,
     val isIndeterminate: Boolean = false,
-    val isOngoing: Boolean = false
+    val isOngoing: Boolean = false,
+    /** Ongoing notification of the app running the active VPN: a live card with its own buttons, no bar. */
+    val isVpn: Boolean = false
 ) {
     val hasProgress: Boolean
-        get() = maxProgress > 0 || isIndeterminate || (progress >= 0 && maxProgress > 0)
+        get() = maxProgress > 0 || isIndeterminate || (progress >= 0 && maxProgress > 0) || isVpn
 
     val progressFraction: Float
         get() = if (maxProgress > 0 && progress >= 0) (progress.toFloat() / maxProgress).coerceIn(0f, 1f) else 0f
