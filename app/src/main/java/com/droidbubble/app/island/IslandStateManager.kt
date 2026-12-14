@@ -195,6 +195,16 @@ object IslandStateManager {
         _isKeyboardFocused.value = focused
     }
 
+    private val _isDimensionPreviewActive = MutableStateFlow(false)
+    val isDimensionPreviewActive: StateFlow<Boolean> = _isDimensionPreviewActive.asStateFlow()
+
+    fun setDimensionPreviewActive(active: Boolean) {
+        _isDimensionPreviewActive.value = active
+        if (active) {
+            collapse()
+        }
+    }
+
     private var lastMediaPlayingTime = 0L
 
     // Callbacks for media transport controls

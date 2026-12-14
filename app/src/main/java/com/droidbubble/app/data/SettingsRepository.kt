@@ -27,6 +27,7 @@ class SettingsRepository(private val context: Context) {
         val CORNER_RADIUS_DP = intPreferencesKey("corner_radius_dp")
         val TOP_OFFSET_DP = intPreferencesKey("top_offset_dp")
         val HORIZONTAL_OFFSET_DP = intPreferencesKey("horizontal_offset_dp")
+        val CUTOUT_GAP_DP = intPreferencesKey("cutout_gap_dp")
         val IS_LEFT_CUTOUT = booleanPreferencesKey("is_left_cutout")
         val IS_RIGHT_CUTOUT = booleanPreferencesKey("is_right_cutout")
         val IS_TEARDROP_CUTOUT = booleanPreferencesKey("is_teardrop_cutout")
@@ -151,6 +152,7 @@ class SettingsRepository(private val context: Context) {
             preferences[PreferencesKeys.CORNER_RADIUS_DP] = newSettings.cornerRadiusDp
             preferences[PreferencesKeys.TOP_OFFSET_DP] = newSettings.topOffsetDp
             preferences[PreferencesKeys.HORIZONTAL_OFFSET_DP] = newSettings.horizontalOffsetDp
+            preferences[PreferencesKeys.CUTOUT_GAP_DP] = newSettings.cutoutGapDp
             preferences[PreferencesKeys.IS_LEFT_CUTOUT] = newSettings.isLeftCutout
             preferences[PreferencesKeys.IS_RIGHT_CUTOUT] = newSettings.isRightCutout
             preferences[PreferencesKeys.IS_TEARDROP_CUTOUT] = newSettings.isTeardropCutout
@@ -276,6 +278,7 @@ class SettingsRepository(private val context: Context) {
             cornerRadiusDp = preferences[PreferencesKeys.CORNER_RADIUS_DP] ?: 22,
             topOffsetDp = preferences[PreferencesKeys.TOP_OFFSET_DP] ?: 12,
             horizontalOffsetDp = preferences[PreferencesKeys.HORIZONTAL_OFFSET_DP] ?: 0,
+            cutoutGapDp = preferences[PreferencesKeys.CUTOUT_GAP_DP] ?: IslandSettings.DEFAULT_CUTOUT_GAP_DP,
             isLeftCutout = preferences[PreferencesKeys.IS_LEFT_CUTOUT] ?: false,
             isRightCutout = preferences[PreferencesKeys.IS_RIGHT_CUTOUT] ?: false,
             isTeardropCutout = preferences[PreferencesKeys.IS_TEARDROP_CUTOUT] ?: false,

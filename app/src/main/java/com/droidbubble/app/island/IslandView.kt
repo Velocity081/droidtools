@@ -401,6 +401,11 @@ fun extractMediaAccentColor(bitmap: Bitmap?): Color {
 
 private val LocalIslandHapticsEnabled = androidx.compose.runtime.compositionLocalOf { true }
 private val LocalIslandGlassEnabled = androidx.compose.runtime.compositionLocalOf { false }
+// Extra camera cut-out clearance relative to the default center gap (user-configurable in Island Dimensions)
+private val LocalCutoutGapDelta = androidx.compose.runtime.compositionLocalOf { 0.dp }
+
+@Composable
+private fun cutoutGap(base: Dp): Dp = (base + LocalCutoutGapDelta.current).coerceAtLeast(0.dp)
 
 private fun glassButtonHighlightBorder(): BorderStroke = BorderStroke(
     width = 0.85.dp,
@@ -841,9 +846,11 @@ fun IslandOverlayRoot(
 ) {
     androidx.compose.runtime.CompositionLocalProvider(
         LocalIslandHapticsEnabled provides settings.hapticsEnabled,
-        LocalIslandGlassEnabled provides settings.isGlass
+        LocalIslandGlassEnabled provides settings.isGlass,
+        LocalCutoutGapDelta provides (settings.cutoutGapDp - IslandSettings.DEFAULT_CUTOUT_GAP_DP).dp
     ) {
     val isExpanded by IslandStateManager.isExpanded.collectAsState()
+    val isDimensionPreview by IslandStateManager.isDimensionPreviewActive.collectAsState()
     val isPopIn by IslandStateManager.isPopInActive.collectAsState()
     val media by IslandStateManager.activeMedia.collectAsState()
     val notification by IslandStateManager.activeNotification.collectAsState()
@@ -1555,8 +1562,15 @@ fun IslandOverlayRoot(
     // When expanding, it animates from its compact width down to 0.dp.
     // When minimising, it animates from 0.dp back to its compact width.
     val targetCompactWidth = when {
-        !isOccupied && !settings.alwaysShowPill && !hasPersistent -> 0.dp
+        !isOccupied && !settings.alwaysShowPill && !hasPersistent && !isDimensionPreview -> 0.dp
         card1Active -> 0.dp // Shrinks horizontally into 0 width while card expands!
+        isDimensionPreview -> {
+            if (isSideCutout) {
+                settings.widthDp.dp.coerceAtLeast(settings.heightDp.dp)
+            } else {
+                settings.widthDp.dp.coerceAtLeast(80.dp) + (teardropEarRadius * 2f)
+            }
+        }
         isCharging || (!isCompactDual && primaryPriority == IslandPriority.CHARGING) -> chargingIslandWidth
         isTaskConfirmation -> taskConfirmationIslandWidth
         isRingerMode -> ringerIslandWidth
@@ -1837,7 +1851,7 @@ fun IslandOverlayRoot(
     val targetCard3Alpha = if (card3PosExpanded && showTertiaryCard) 1f else 0f
     val targetCard3ContentAlpha = if (card3SizeExpanded && showTertiaryCard) 1f else 0f
 
-    val targetDualMainShiftX = if (!isCharging && !isUnlock && !isBluetooth && !isRingerMode && isAuxBubbleMode && !isExpanded && !isSideCutout && !isSwapMerging) {
+    val targetDualMainShiftX = if (!isCharging && !isUnlock && !isBluetooth && !isRingerMode && isAuxBubbleMode && !isExpanded && !isSideCutout && !isSwapMerging && !isDimensionPreview) {
         -dualMainShiftLeft
     } else {
         0.dp
@@ -1854,7 +1868,7 @@ fun IslandOverlayRoot(
         (compactMainHalf - dualMainShiftLeft) + bubbleGap + (bubbleSize / 2f)
     }
 
-    val shouldEmergeSecondary = !isCharging && !isUnlock && !isBluetooth && !isRingerMode && isAuxBubbleMode && !isExpanded && (isOccupied || hasPersistent) && !isSwapMerging
+    val shouldEmergeSecondary = !isCharging && !isUnlock && !isBluetooth && !isRingerMode && isAuxBubbleMode && !isExpanded && (isOccupied || hasPersistent) && !isSwapMerging && !isDimensionPreview
     var secondaryBubbleEmerged by remember { mutableStateOf(false) }
     val bubbleEmergeDir = if (settings.isRightCutout) -1f else 1f
     val mainRecoilOffsetX = remember { Animatable(0f) }
@@ -2034,7 +2048,7 @@ fun IslandOverlayRoot(
 
 
     // Completely idle and collapsed: nothing is visible on screen. Skip rendering the view hierarchy to preserve CPU & battery.
-    if (!isOccupied && !settings.alwaysShowPill && animatedCompactWidth <= 0.1.dp && !isExpanded && expandProgress <= 0.001f) {
+    if (!isOccupied && !settings.alwaysShowPill && !isDimensionPreview && animatedCompactWidth <= 0.1.dp && !isExpanded && expandProgress <= 0.001f) {
         return@CompositionLocalProvider
     }
 
@@ -3216,9 +3230,34 @@ fun IslandOverlayRoot(
                         }
                         .then(swipeToSwapModifier)
                         .clip(compactPillShape)
-                        .background(if (animatedCompactWidth > 2.dp) Color.Black else Color.Transparent)
+                        .background(
+                            when {
+                                animatedCompactWidth <= 2.dp -> Color.Transparent
+                                isDimensionPreview -> Color.White
+                                else -> Color.Black
+                            }
+                        )
                         .then(
-                            if (settings.showOutline && settings.designLanguage != DesignLanguage.MATERIAL3 && animatedCompactWidth > 8.dp) {
+                            if (isDimensionPreview && animatedCompactWidth > 8.dp) {
+                                val previewBorderColor = Color.Black.copy(alpha = 0.28f * compactPillAlpha)
+                                if (settings.isTeardropCutout) {
+                                    Modifier.drawWithContent {
+                                        drawContent()
+                                        drawTeardropOutline(
+                                            topEarRadius = teardropEarRadius,
+                                            bottomCornerRadius = settings.cornerRadiusDp.dp,
+                                            strokeWidth = 1.dp,
+                                            color = previewBorderColor
+                                        )
+                                    }
+                                } else {
+                                    Modifier.border(
+                                        width = 1.dp,
+                                        color = previewBorderColor,
+                                        shape = RoundedCornerShape(settings.cornerRadiusDp.dp)
+                                    )
+                                }
+                            } else if (settings.showOutline && settings.designLanguage != DesignLanguage.MATERIAL3 && animatedCompactWidth > 8.dp) {
                                 val outlineAlpha = primaryOutlineColor.alpha * compactPillAlpha
                                 if (settings.isTeardropCutout) {
                                     Modifier.drawWithContent {
@@ -3243,6 +3282,7 @@ fun IslandOverlayRoot(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {
+                                if (isDimensionPreview) return@combinedClickable
                                 if (!isExpanded && (isOccupied || hasPersistent) && !isUnlock && !isBluetooth && !isRingerMode && !isAirplaneMode && !isClipboard && !isTaskConfirmation) {
                                     triggerHaptic()
                                     IslandStateManager.expand(primaryPriority)
@@ -3295,6 +3335,7 @@ fun IslandOverlayRoot(
                                 }
                             },
                             onLongClick = {
+                                if (isDimensionPreview) return@combinedClickable
                                 if (!isExpanded && !isUnlock && !isBluetooth && !isRingerMode && !isAirplaneMode && !isClipboard && !isTaskConfirmation) {
                                     triggerHaptic()
                                     openAppForPriority(
@@ -3320,7 +3361,15 @@ fun IslandOverlayRoot(
                     }
 
                     // 1. Compact Content or Charging Content: strictly clear 36dp center over punch-hole
-                    if (isCharging || chargingContentAlpha > 0.01f) {
+                    if (isDimensionPreview) {
+                        DimensionPreviewContent(
+                            isLeftCutout = settings.isLeftCutout,
+                            isRightCutout = settings.isRightCutout,
+                            isTeardropCutout = settings.isTeardropCutout,
+                            teardropEarInset = teardropEarRadius,
+                            pillHeightDp = settings.heightDp
+                        )
+                    } else if (isCharging || chargingContentAlpha > 0.01f) {
                         val wattage = charging?.wattage
                         val chargingLabel = if (wattage != null && wattage >= 0.5) {
                             "${wattage.roundToInt().coerceAtLeast(1)}W"
@@ -3338,8 +3387,8 @@ fun IslandOverlayRoot(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(
-                                        start = if (settings.isLeftCutout) 38.dp else 10.dp,
-                                        end = if (settings.isRightCutout) 38.dp else 10.dp
+                                        start = if (settings.isLeftCutout) cutoutGap(38.dp) else 10.dp,
+                                        end = if (settings.isRightCutout) cutoutGap(38.dp) else 10.dp
                                     )
                                     .graphicsLayer { alpha = chargingContentAlpha },
                                 verticalAlignment = Alignment.CenterVertically,
@@ -3421,7 +3470,7 @@ fun IslandOverlayRoot(
                                 }
 
                                 // Center: 36dp deadzone strictly over camera cutout
-                                Spacer(modifier = Modifier.width(36.dp))
+                                Spacer(modifier = Modifier.width(cutoutGap(36.dp)))
 
                                 // Right: Current battery percentage in mint green + glowing lightning bolt
                                 Box(
@@ -3477,8 +3526,8 @@ fun IslandOverlayRoot(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(
-                                        start = if (settings.isLeftCutout) 38.dp else 12.dp,
-                                        end = if (settings.isRightCutout) 38.dp else 12.dp
+                                        start = if (settings.isLeftCutout) cutoutGap(38.dp) else 12.dp,
+                                        end = if (settings.isRightCutout) cutoutGap(38.dp) else 12.dp
                                     )
                                     .graphicsLayer { alpha = unlockContentAlpha },
                                 verticalAlignment = Alignment.CenterVertically,
@@ -3530,7 +3579,7 @@ fun IslandOverlayRoot(
                                 }
 
                                 // Center: 36dp deadzone strictly over camera cutout
-                                Spacer(modifier = Modifier.width(36.dp))
+                                Spacer(modifier = Modifier.width(cutoutGap(36.dp)))
 
                                 // Right: Checkmark at the slight edge of the island with smooth bounce growth animation
                                 Box(
@@ -3652,7 +3701,7 @@ fun IslandOverlayRoot(
 
             // 3. Parentheses Accents: Neat parentheses-shaped brackets on each side of the island
             // Shorter than the height of the island, smoothly positioning symmetrically around 1 or 2 activities, and neatly close to the edges.
-            val targetParenthesisAlpha = if (!isOccupied && !hasPersistent) 0f else ((1f - expandProgress * 3.5f).coerceIn(0f, 1f))
+            val targetParenthesisAlpha = if (isDimensionPreview || (!isOccupied && !hasPersistent)) 0f else ((1f - expandProgress * 3.5f).coerceIn(0f, 1f))
             val parenthesisAlphaAnim by animateFloatAsState(
                 targetValue = targetParenthesisAlpha,
                 animationSpec = tween(durationMillis = (130 / speed).roundToInt(), easing = FastOutSlowInEasing),
@@ -4714,8 +4763,8 @@ fun CompactContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (isLeftCutout) 38.dp else if (isCompactDual) 11.dp else 10.dp,
-                    end = if (isRightCutout) 38.dp else if (isCompactDual) 11.dp else 10.dp
+                    start = if (isLeftCutout) cutoutGap(38.dp) else if (isCompactDual) 11.dp else 10.dp,
+                    end = if (isRightCutout) cutoutGap(38.dp) else if (isCompactDual) 11.dp else 10.dp
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp, if (isLeftCutout) Alignment.End else Alignment.Start)
@@ -4771,7 +4820,7 @@ fun CompactContent(
             }
 
             // Camera punch-hole deadzone
-            Spacer(modifier = Modifier.width(centerSpacerWidth))
+            Spacer(modifier = Modifier.width(cutoutGap(centerSpacerWidth)))
 
             // Trailing content: Pinned strictly to the right of the camera punch hole
             Box(
@@ -4780,6 +4829,77 @@ fun CompactContent(
             ) {
                 trailingElement()
             }
+        }
+    }
+}
+
+@Composable
+private fun DimensionPreviewContent(
+    isLeftCutout: Boolean,
+    isRightCutout: Boolean,
+    isTeardropCutout: Boolean,
+    teardropEarInset: Dp,
+    pillHeightDp: Int
+) {
+    val zoneFill = Color(0xFF1976D2).copy(alpha = 0.28f)
+    val zoneBorder = Color(0xFF1976D2).copy(alpha = 0.85f)
+    val zoneShape = RoundedCornerShape(6.dp)
+    val verticalPad = if (pillHeightDp < 24) 2.dp else 4.dp
+
+    @Composable
+    fun TextZoneBox(modifier: Modifier = Modifier) {
+        Box(
+            modifier = modifier
+                .fillMaxHeight()
+                .background(zoneFill, zoneShape)
+                .border(1.dp, zoneBorder, zoneShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (pillHeightDp >= 18) {
+                Text(
+                    text = "Text",
+                    color = Color(0xFF0D47A1),
+                    fontSize = if (pillHeightDp < 24) 8.sp else 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip
+                )
+            }
+        }
+    }
+
+    if (isLeftCutout || isRightCutout) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = if (isLeftCutout) cutoutGap(38.dp) else 10.dp,
+                    end = if (isRightCutout) cutoutGap(38.dp) else 10.dp,
+                    top = verticalPad,
+                    bottom = verticalPad
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextZoneBox(modifier = Modifier.weight(1f))
+        }
+    } else {
+        val sidePad = 8.dp + teardropEarInset
+        val topPad = verticalPad + if (isTeardropCutout) 2.dp else 0.dp
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = sidePad,
+                    end = sidePad,
+                    top = topPad,
+                    bottom = verticalPad
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextZoneBox(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.width(cutoutGap(24.dp)))
+            TextZoneBox(modifier = Modifier.weight(1f))
         }
     }
 }
@@ -7861,8 +7981,8 @@ private fun BluetoothModePill(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (isLeftCutout) 38.dp else 12.dp,
-                    end = if (isRightCutout) 38.dp else 12.dp
+                    start = if (isLeftCutout) cutoutGap(38.dp) else 12.dp,
+                    end = if (isRightCutout) cutoutGap(38.dp) else 12.dp
                 )
                 .graphicsLayer { alpha = bluetoothContentAlpha },
             verticalAlignment = Alignment.CenterVertically,
@@ -7909,7 +8029,7 @@ private fun BluetoothModePill(
                 )
             }
 
-            Spacer(modifier = Modifier.width(36.dp))
+            Spacer(modifier = Modifier.width(cutoutGap(36.dp)))
 
             Box(
                 modifier = Modifier.weight(1f),
@@ -7974,8 +8094,8 @@ private fun RingerModePill(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (isLeftCutout) 38.dp else 12.dp,
-                    end = if (isRightCutout) 38.dp else 12.dp
+                    start = if (isLeftCutout) cutoutGap(38.dp) else 12.dp,
+                    end = if (isRightCutout) cutoutGap(38.dp) else 12.dp
                 )
                 .graphicsLayer { alpha = ringerContentAlpha },
             verticalAlignment = Alignment.CenterVertically,
@@ -8046,7 +8166,7 @@ private fun RingerModePill(
                 )
             }
 
-            Spacer(modifier = Modifier.width(28.dp))
+            Spacer(modifier = Modifier.width(cutoutGap(28.dp)))
 
             Box(
                 modifier = Modifier.weight(1.15f),
@@ -8124,8 +8244,8 @@ private fun AirplaneModePill(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (isLeftCutout) 38.dp else 12.dp,
-                    end = if (isRightCutout) 38.dp else 12.dp
+                    start = if (isLeftCutout) cutoutGap(38.dp) else 12.dp,
+                    end = if (isRightCutout) cutoutGap(38.dp) else 12.dp
                 )
                 .graphicsLayer { alpha = airplaneContentAlpha },
             verticalAlignment = Alignment.CenterVertically,
@@ -8190,7 +8310,7 @@ private fun AirplaneModePill(
                 )
             }
 
-            Spacer(modifier = Modifier.width(28.dp))
+            Spacer(modifier = Modifier.width(cutoutGap(28.dp)))
 
             Box(
                 modifier = Modifier.weight(1.15f),
@@ -8385,8 +8505,8 @@ private fun TaskConfirmationPill(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (isLeftCutout) 38.dp else 12.dp,
-                    end = if (isRightCutout) 38.dp else 12.dp
+                    start = if (isLeftCutout) cutoutGap(38.dp) else 12.dp,
+                    end = if (isRightCutout) cutoutGap(38.dp) else 12.dp
                 )
                 .graphicsLayer { alpha = contentAlpha },
             verticalAlignment = Alignment.CenterVertically,
@@ -8430,7 +8550,7 @@ private fun TaskConfirmationPill(
                 )
             }
 
-            Spacer(modifier = Modifier.width(28.dp))
+            Spacer(modifier = Modifier.width(cutoutGap(28.dp)))
 
             Box(
                 modifier = Modifier.weight(1f),
@@ -8480,8 +8600,8 @@ private fun ClipboardPill(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (isLeftCutout) 38.dp else 12.dp,
-                    end = if (isRightCutout) 38.dp else 12.dp
+                    start = if (isLeftCutout) cutoutGap(38.dp) else 12.dp,
+                    end = if (isRightCutout) cutoutGap(38.dp) else 12.dp
                 )
                 .graphicsLayer { alpha = contentAlpha },
             verticalAlignment = Alignment.CenterVertically,
@@ -8525,7 +8645,7 @@ private fun ClipboardPill(
                 )
             }
 
-            Spacer(modifier = Modifier.width(28.dp))
+            Spacer(modifier = Modifier.width(cutoutGap(28.dp)))
 
             Box(
                 modifier = Modifier.weight(1f),

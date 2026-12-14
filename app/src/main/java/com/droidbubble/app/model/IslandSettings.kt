@@ -62,6 +62,7 @@ data class IslandSettings(
     val cornerRadiusDp: Int = 22,
     val topOffsetDp: Int = 12,
     val horizontalOffsetDp: Int = 0,
+    val cutoutGapDp: Int = DEFAULT_CUTOUT_GAP_DP,
     val isLeftCutout: Boolean = false,
     val isRightCutout: Boolean = false,
     val isTeardropCutout: Boolean = false,
@@ -170,4 +171,9 @@ data class IslandSettings(
 ) {
     val isGlass: Boolean get() = designLanguage == DesignLanguage.GLASS || glassEnabled
     val isMaterial3: Boolean get() = designLanguage == DesignLanguage.MATERIAL3
+
+    companion object {
+        /** Default width (dp) of the clear space kept over the camera cut-out in the compact island. */
+        const val DEFAULT_CUTOUT_GAP_DP = 24
+    }
 }

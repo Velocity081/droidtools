@@ -851,7 +851,7 @@ class IslandOverlayService : Service() {
         val allowedInOrientation = currentSettings.isEnabled && (currentSettings.showInLandscape || !isLandscape) && (!currentSettings.hideOnLockScreen || !isDeviceLocked)
         val isOccupied = IslandStateManager.isOccupied && allowedInOrientation
         val hasPersistentWidgets = (currentSettings.showFps || currentSettings.showRam || currentSettings.showWeather || currentSettings.showNetworkSpeed || (currentSettings.showAlarm && IslandStateManager.isAlarmActive) || (currentSettings.persistentCharging && IslandStateManager.isPersistentChargingActive)) && allowedInOrientation
-        val shouldShowCompact = (isOccupied || currentSettings.alwaysShowPill || hasPersistentWidgets) && allowedInOrientation
+        val shouldShowCompact = (isOccupied || currentSettings.alwaysShowPill || hasPersistentWidgets || IslandStateManager.isDimensionPreviewActive.value) && allowedInOrientation
 
         val mainHalf = (currentSettings.widthDp * 0.90f).coerceAtLeast(80f) / 2f
         val dualRightEdge = mainHalf + 8f + currentSettings.heightDp + 44f
@@ -920,7 +920,8 @@ class IslandOverlayService : Service() {
                         settings = liveSettings,
                         onBoundsChange = { _, _ -> },
                         onCompactRectsChange = { rects ->
-                            val interactive = IslandStateManager.isOccupied ||
+                            val interactive = !IslandStateManager.isDimensionPreviewActive.value && (
+                                IslandStateManager.isOccupied ||
                                 liveSettings.alwaysShowPill ||
                                 liveSettings.showFps ||
                                 liveSettings.showRam ||
@@ -928,6 +929,7 @@ class IslandOverlayService : Service() {
                                 liveSettings.showNetworkSpeed ||
                                 (liveSettings.showAlarm && IslandStateManager.isAlarmActive) ||
                                 (liveSettings.persistentCharging && IslandStateManager.isPersistentChargingActive)
+                            )
                             touchManager?.updateCompactBounds(
                                 rects = rects,
                                 occupied = interactive,
@@ -976,7 +978,10 @@ class IslandOverlayService : Service() {
                     IslandStateManager.alarmInfo,
                     IslandStateManager.activeTaskConfirmation,
                     IslandStateManager.activeClipboardEvent,
-                    IslandStateManager.activeTimerState
+                    kotlinx.coroutines.flow.combine(
+                        IslandStateManager.activeTimerState,
+                        IslandStateManager.isDimensionPreviewActive
+                    ) { _, _ -> Unit }
                 ) { _, _, _, _, _ -> Unit }
             ) { expanded, _, _, _ -> expanded }.collectLatest { expanded ->
                 updateWindowState(expanded)
@@ -1154,7 +1159,8 @@ class IslandOverlayService : Service() {
                     isAlarm ||
                     isTaskConfirmation
             val hasPersistentWidgets = currentSettings.showFps || currentSettings.showRam || currentSettings.showWeather || currentSettings.showNetworkSpeed || isAlarm
-            val shouldShowCompact = isOccupied || currentSettings.alwaysShowPill || hasPersistentWidgets
+            val isDimensionPreview = IslandStateManager.isDimensionPreviewActive.value
+            val shouldShowCompact = isOccupied || currentSettings.alwaysShowPill || hasPersistentWidgets || isDimensionPreview
 
             // Use a unified compact window width across all compact states (single, dual, charging, unlock, ringer)
             // so WindowManager never resizes params.width mid-animation, completely eliminating horizontal teleporting!
@@ -1166,7 +1172,7 @@ class IslandOverlayService : Service() {
             fun applyCompactBounds() {
                 collapseJob?.cancel()
                 if (shouldShowCompact) {
-                    val targetFlags = if (isOccupied || hasPersistentWidgets) {
+                    val targetFlags = if (!isDimensionPreview && (isOccupied || hasPersistentWidgets)) {
                         params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
                     } else {
                         params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -1196,7 +1202,7 @@ class IslandOverlayService : Service() {
                 }
             }
 
-            if (isTemporaryCharging || isUnlock || isBluetooth || isRingerMode || isAirplaneMode || isClipboard) {
+            if (isTemporaryCharging || isUnlock || isBluetooth || isRingerMode || isAirplaneMode || isClipboard || isDimensionPreview) {
                 isCollapsing = false
                 collapseJob?.cancel()
             } else if (isCollapsing) {
@@ -1217,12 +1223,12 @@ class IslandOverlayService : Service() {
                         applyCompactBounds()
                     }
                 }
-            } else if (!isOccupied && !currentSettings.alwaysShowPill && !hasPersistentWidgets) {
+            } else if (!isOccupied && !currentSettings.alwaysShowPill && !hasPersistentWidgets && !isDimensionPreview) {
                 // When unoccupied and not always showing pill and no persistent widgets, keep bounds briefly for the smooth shrink-to-middle animation, then collapse
                 collapseJob?.cancel()
                 collapseJob = serviceScope.launch {
                     kotlinx.coroutines.delay((420f / speedFactor).toLong().coerceIn(320L, 750L))
-                    if (!isOccupied && !IslandStateManager.isExpanded.value && !currentSettings.alwaysShowPill && !hasPersistentWidgets) {
+                    if (!isOccupied && !IslandStateManager.isExpanded.value && !currentSettings.alwaysShowPill && !hasPersistentWidgets && !IslandStateManager.isDimensionPreviewActive.value) {
                         applyLayoutParams(
                             view = view,
                             params = params,

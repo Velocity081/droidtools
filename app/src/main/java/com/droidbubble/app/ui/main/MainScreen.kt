@@ -180,6 +180,7 @@ import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.FontDownload
@@ -2754,6 +2755,21 @@ fun DimensionsPage(
 ) {
     BackHandler(onBack = onBack)
 
+    val isDimensionPreview by IslandStateManager.isDimensionPreviewActive.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                IslandStateManager.setDimensionPreviewActive(false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            IslandStateManager.setDimensionPreviewActive(false)
+        }
+    }
+
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -2791,6 +2807,36 @@ fun DimensionsPage(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item {
+                SettingsCardItem(position = GroupPosition.SINGLE, isActive = isDimensionPreview) {
+                    ListItem(
+                        modifier = Modifier.clickable {
+                            IslandStateManager.setDimensionPreviewActive(!isDimensionPreview)
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = {
+                            Text("Alignment Preview (White Pill)", fontWeight = FontWeight.SemiBold)
+                        },
+                        supportingContent = {
+                            Text("Show a white pill with highlighted text zones to align the camera cut-out")
+                        },
+                        leadingContent = {
+                            Icon(
+                                Icons.Default.Visibility,
+                                contentDescription = null,
+                                tint = if (isDimensionPreview) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        trailingContent = {
+                            CleanSwitch(
+                                checked = isDimensionPreview,
+                                onCheckedChange = { IslandStateManager.setDimensionPreviewActive(it) }
+                            )
+                        }
+                    )
+                }
+            }
+
             item {
                 val currentCutoutMode = when {
                     settings.isTeardropCutout -> CutoutModeOption.TEARDROP
@@ -2865,6 +2911,16 @@ fun DimensionsPage(
                             unit = "dp",
                             valueRange = -50f..50f,
                             onValueChange = { onUpdateSettings { s -> s.copy(horizontalOffsetDp = it.roundToInt()) } }
+                        )
+                    }
+
+                    SettingsCardItem(position = GroupPosition.MIDDLE) {
+                        SliderSettingItem(
+                            label = "Camera Cut-out Gap",
+                            value = settings.cutoutGapDp.toFloat(),
+                            unit = "dp",
+                            valueRange = 0f..60f,
+                            onValueChange = { onUpdateSettings { s -> s.copy(cutoutGapDp = it.roundToInt()) } }
                         )
                     }
 
